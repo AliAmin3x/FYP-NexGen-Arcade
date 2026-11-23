@@ -1,47 +1,60 @@
-import { NextResponse } from 'next/server';
-import connectDB from '../../../lib/mongodb';
-import Game from '../../../models/Game';
-import { getSessionFromCookies } from '../../../lib/session';
+import { NextResponse } from "next/server";
+import Game from "@/models/Game";
+import { HttpError, getSession, readJson, requireSession, route, serialize } from "@/lib/api";
+import { pickGameFields } from "@/lib/games";
 
-export async function GET(request) {
-  try {
-    await connectDB();
-    const { searchParams } = new URL(request.url);
-    const type = searchParams.get('type');
-    const status = searchParams.get('status');
-    const limit = parseInt(searchParams.get('limit') || '0');
+const SORTS = {
+  newest: { createdAt: -1 },
+  price_asc: { price: 1, createdAt: -1 },
+  price_desc: { price: -1, createdAt: -1 },
+  title: { title: 1 },
+};
 
-    const filter = {};
-    if (type) filter.type = type;
-    if (status === 'Pending') filter.status = 'Pending';
-    else if (status === 'Approved') filter.status = 'Approved';
-    else if (status === 'any') {} // no filter
-    else if (!status) filter.status = { $ne: null }; // all with status set
+/**
+ * Public catalogue: only approved games.
+ * ?scope=mine   — the signed-in developer's own games (any status)
+ * ?status=X     — admins only, filter by moderation status
+ */
+export const GET = route(async (request) => {
+  const params = request.nextUrl.searchParams;
+  const filter = { status: "Approved" };
 
-    let query = Game.find(filter).sort({ createdAt: -1 });
-    if (limit > 0) query = query.limit(limit);
-
-    const games = await query.lean();
-    const mapped = games.map(g => ({ ...g, id: g._id.toString(), _id: undefined }));
-    return NextResponse.json(mapped);
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  if (params.get("scope") === "mine") {
+    const session = await requireSession(request, ["developer", "admin"]);
+    delete filter.status;
+    filter.uid = session.uid;
+  } else if (params.has("status")) {
+    const session = await getSession(request);
+    if (session?.role !== "admin") throw new HttpError(403, "You don't have access to this");
+    const status = params.get("status");
+    if (status === "all") delete filter.status;
+    else filter.status = status;
   }
-}
 
-export async function POST(request) {
-  try {
-    await connectDB();
-    const session = getSessionFromCookies(request.headers.get('cookie'));
-    if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    if (session.role !== 'developer' && session.role !== 'admin') {
-      return NextResponse.json({ error: 'Forbidden: only developers can upload games' }, { status: 403 });
-    }
+  if (params.get("type")) filter.type = params.get("type");
+  if (params.get("category")) filter.category = params.get("category");
+  if (params.get("free") === "1") filter.price = 0;
+  const q = params.get("q")?.trim();
+  if (q) filter.title = { $regex: q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" };
 
-    const body = await request.json();
-    const game = await Game.create({ ...body, uid: session.uid, status: 'Pending' });
-    return NextResponse.json({ ...game.toObject(), id: game._id.toString() });
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
-}
+  const limit = Math.min(Number(params.get("limit")) || 0, 100);
+  let query = Game.find(filter).sort(SORTS[params.get("sort")] || SORTS.newest);
+  if (limit) query = query.limit(limit);
+
+  const games = await query.lean();
+  return NextResponse.json(games.map(serialize));
+});
+
+export const POST = route(async (request) => {
+  const session = await requireSession(request, ["developer", "admin"]);
+  const data = pickGameFields(await readJson(request));
+  const game = await Game.create({
+    ...data,
+    uid: session.uid,
+    developerName: session.username,
+    status: "Pending",
+  });
+  return NextResponse.json(serialize(game.toObject()), { status: 201 });
+});
+
+export const dynamic = "force-dynamic";

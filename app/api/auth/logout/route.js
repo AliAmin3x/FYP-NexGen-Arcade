@@ -1,8 +1,6 @@
-import { NextResponse } from 'next/server';
-import { clearSessionCookie } from '../../../../lib/session';
+import { NextResponse } from "next/server";
+import { clearSessionCookie } from "@/lib/api";
 
 export async function POST() {
-  const res = NextResponse.json({ success: true });
-  clearSessionCookie(res);
-  return res;
+  return clearSessionCookie(NextResponse.json({ ok: true }));
 }

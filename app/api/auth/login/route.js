@@ -1,33 +1,39 @@
-import { NextResponse } from 'next/server';
-import connectDB from '../../../../lib/mongodb';
-import User from '../../../../models/User';
-import { setSessionCookie } from '../../../../lib/session';
+import { NextResponse } from "next/server";
+import bcrypt from "bcryptjs";
+import User from "@/models/User";
+import { HttpError, badRequest, readJson, route, toSessionUser, withSessionCookie } from "@/lib/api";
+import { safeEqual } from "@/lib/validation";
 
-export async function POST(request) {
-  try {
-    await connectDB();
-    const { email, password } = await request.json();
+const ADMIN_USER = { uid: "admin", username: "Admin", role: "admin" };
 
-    // Admin shortcut — credentials loaded from environment variables
-    const adminEmail = process.env.ADMIN_EMAIL;
-    const adminPassword = process.env.ADMIN_PASSWORD;
-    if (adminEmail && adminPassword && email === adminEmail && password === adminPassword) {
-      const session = { uid: 'admin', email: adminEmail, username: 'Admin', role: 'admin' };
-      const res = NextResponse.json({ success: true, user: session });
-      setSessionCookie(res, session);
-      return res;
-    }
+export const POST = route(async (request) => {
+  const { email, password } = await readJson(request);
+  if (!email || !password) throw badRequest("Enter your email and password");
+  const normalizedEmail = String(email).trim().toLowerCase();
 
-    const user = await User.findOne({ email });
-    if (!user || user.password !== password) {
-      return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
-    }
-
-    const session = { uid: user._id.toString(), email: user.email, username: user.username, role: user.role };
-    const res = NextResponse.json({ success: true, user: session });
-    setSessionCookie(res, session);
-    return res;
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  // The platform admin is configured through environment variables rather than stored in the DB.
+  const adminEmail = process.env.ADMIN_EMAIL?.toLowerCase();
+  if (adminEmail && process.env.ADMIN_PASSWORD && normalizedEmail === adminEmail) {
+    if (!safeEqual(password, process.env.ADMIN_PASSWORD)) throw new HttpError(401, "Invalid email or password");
+    const admin = { ...ADMIN_USER, email: adminEmail };
+    return withSessionCookie(NextResponse.json({ user: admin }), admin);
   }
+
+  const user = await User.findOne({ email: normalizedEmail }).select("+password");
+  if (!user || !(await passwordMatches(user, password))) {
+    throw new HttpError(401, "Invalid email or password");
+  }
+
+  const sessionUser = toSessionUser(user);
+  return withSessionCookie(NextResponse.json({ user: sessionUser }), sessionUser);
+});
+
+async function passwordMatches(user, password) {
+  if (user.password.startsWith("$2")) return bcrypt.compare(password, user.password);
+
+  // Legacy account created before passwords were hashed: compare once, then upgrade the hash.
+  if (!safeEqual(password, user.password)) return false;
+  user.password = await bcrypt.hash(password, 10);
+  await user.save();
+  return true;
 }

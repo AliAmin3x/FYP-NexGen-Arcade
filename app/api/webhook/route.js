@@ -1,44 +1,21 @@
-// app/api/webhook/route.js
+import { NextResponse } from "next/server";
+import { route } from "@/lib/api";
+import { fulfillStripeSession, getStripe } from "@/lib/checkout";
 
-import Stripe from 'stripe';
-import { buffer } from 'micro';
+export const POST = route(async (request) => {
+  const stripe = getStripe();
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!stripe || !secret) return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
 
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
+  let event;
+  try {
+    event = stripe.webhooks.constructEvent(await request.text(), request.headers.get("stripe-signature"), secret);
+  } catch (err) {
+    return NextResponse.json({ error: `Invalid signature: ${err.message}` }, { status: 400 });
+  }
 
-export const runtime = 'experimental-edge'; // or 'nodejs'
-
-const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
-
-export async function POST(req) {
-    const buf = await buffer(req);
-    const sig = req.headers['stripe-signature'];
-
-    let event;
-
-    try {
-        event = stripe.webhooks.constructEvent(buf, sig, webhookSecret);
-    } catch (err) {
-        console.log(`⚠️  Webhook signature verification failed.`, err.message);
-        return new Response(`Webhook Error: ${err.message}`, { status: 400 });
-    }
-
-    switch (event.type) {
-        case 'checkout.session.completed':
-            const session = event.data.object;
-            // Fulfill the purchase...
-            handleCheckoutSessionCompleted(session);
-            break;
-        default:
-            console.log(`Unhandled event type ${event.type}`);
-    }
-
-    return new Response(JSON.stringify({ received: true }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-    });
-}
-
-function handleCheckoutSessionCompleted(session) {
-    // TODO: fulfill order
-    console.log('Payment was successful.');
-}
+  if (event.type === "checkout.session.completed" && event.data.object.payment_status === "paid") {
+    await fulfillStripeSession(event.data.object.id);
+  }
+  return NextResponse.json({ received: true });
+});

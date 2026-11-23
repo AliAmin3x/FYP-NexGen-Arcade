@@ -1,13 +1,11 @@
-import { NextResponse } from 'next/server';
-import connectDB from '../../../../lib/mongodb';
-import Cart from '../../../../models/Cart';
+import { NextResponse } from "next/server";
+import Cart from "@/models/Cart";
+import { assertObjectId, requireSession, route } from "@/lib/api";
 
-export async function DELETE(request, { params }) {
-  try {
-    await connectDB();
-    await Cart.findByIdAndDelete(params.id);
-    return NextResponse.json({ success: true });
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
-}
+// `id` is the game id.
+export const DELETE = route(async (request, { params }) => {
+  const session = await requireSession(request);
+  assertObjectId(params.id);
+  await Cart.deleteOne({ uid: session.uid, game: params.id });
+  return NextResponse.json({ ok: true });
+});

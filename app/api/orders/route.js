@@ -1,29 +1,15 @@
-import { NextResponse } from 'next/server';
-import connectDB from '../../../lib/mongodb';
-import Order from '../../../models/Order';
-import { getSessionFromCookies } from '../../../lib/session';
+import { NextResponse } from "next/server";
+import Order from "@/models/Order";
+import { requireSession, route, serialize } from "@/lib/api";
+import { ORDER_STATUS } from "@/lib/constants";
 
-export async function GET(request) {
-  try {
-    await connectDB();
-    const session = getSessionFromCookies(request.headers.get('cookie'));
-    if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    const orders = await Order.find({ uid: session.uid }).lean();
-    return NextResponse.json(orders.map(o => ({ ...o, id: o._id.toString(), _id: undefined })));
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
-}
+// The signed-in user's order history. Abandoned card checkouts are hidden.
+export const GET = route(async (request) => {
+  const session = await requireSession(request);
+  const orders = await Order.find({ uid: session.uid, status: { $ne: ORDER_STATUS.AWAITING_PAYMENT } })
+    .sort({ createdAt: -1 })
+    .lean();
+  return NextResponse.json(orders.map((o) => ({ ...serialize(o), game: o.game?.toString() })));
+});
 
-export async function POST(request) {
-  try {
-    await connectDB();
-    const session = getSessionFromCookies(request.headers.get('cookie'));
-    if (!session) return NextResponse.json({ error: 'Not authenticated' }, { status: 401 });
-    const body = await request.json();
-    const order = await Order.create({ ...body, uid: session.uid });
-    return NextResponse.json({ ...order.toObject(), id: order._id.toString(), _id: undefined });
-  } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 500 });
-  }
-}
+export const dynamic = "force-dynamic";

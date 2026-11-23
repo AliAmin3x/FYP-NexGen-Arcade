@@ -1,11 +1,13 @@
-import mongoose from 'mongoose';
+import mongoose from "mongoose";
 
-const FavoriteSchema = new mongoose.Schema({
-  uid:    { type: String, required: true },
-  gameId: { type: String, required: true },
-  name:   { type: String, required: true },
-  price:  { type: Number },
-  image:  { type: String },
-}, { timestamps: true });
+const FavoriteSchema = new mongoose.Schema(
+  {
+    uid: { type: String, required: true, index: true },
+    game: { type: mongoose.Schema.Types.ObjectId, ref: "Game", required: true },
+  },
+  { timestamps: true }
+);
 
-export default mongoose.models.Favorite || mongoose.model('Favorite', FavoriteSchema);
+FavoriteSchema.index({ uid: 1, game: 1 }, { unique: true });
+
+export default mongoose.models.Favorite || mongoose.model("Favorite", FavoriteSchema);
