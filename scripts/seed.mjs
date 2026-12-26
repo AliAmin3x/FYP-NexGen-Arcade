@@ -12,7 +12,7 @@ if (!uri) {
 const SEED_UID = "seed-studio";
 
 const GAMES = [
-  { title: "Cyber Nexus 2077", category: "RPG", price: 4999, type: "featured", imageUrl: "/img1.jpg",
+  { title: "Neon District", category: "RPG", price: 4999, type: "featured", imageUrl: "/img1.jpg",
     description: "A neon-soaked open city where every choice reshapes the story. Build your character, pick your crew and decide who runs the district." },
   { title: "Phantom Warfare", category: "Action", price: 3599, type: "featured", imageUrl: "/img2.jpg",
     description: "Tight squad-based tactical shooter with destructible maps, ranked play and a weekly rotating operation." },

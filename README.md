@@ -62,3 +62,8 @@ scripts/seed.mjs
 - Passwords are hashed with bcrypt. Accounts created before hashing was added are upgraded on their next login.
 - Sessions are HMAC-signed cookies (`lib/auth.js`), so a user can't edit their own role.
 - Every API route checks the session and ownership (users can only touch their own cart, wishlist, orders and games).
+
+## Artwork
+
+The logo, favicon and the cover images in `public/` are original vector artwork made for this project with Claude (Anthropic) in December 2026.
+Fonts: Manrope and Big Shoulders Display (SIL OFL 1.1). Icons: react-icons (MIT).
